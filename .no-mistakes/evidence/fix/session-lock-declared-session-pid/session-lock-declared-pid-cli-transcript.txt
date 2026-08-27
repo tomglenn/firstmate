@@ -1,0 +1,64 @@
+==============================================================
+  BEFORE the fix (base commit 9ce69ac library)
+  session-lock lib: /tmp/fm-session-lock-lib.base.sh
+==============================================================
+
+-- the real process chain the background session ran inside ---
+   launching session (claude) pid 79598
+     -> session-hosting daemon (claude) pid 79603
+       -> background session (claude) pid 79605   [declared CLAUDE_PID=79605]
+
+-- $ fm-lock.sh                (background session start) ----
+   lock acquired: harness pid 79598
+   exit=0
+
+-- state/.lock recorded at session start ---------------------
+   79598  <- the LAUNCHING session's pid (wrong identity)
+
+-- $ fm-lock.sh status         (after the daemon above exited) 
+   lock: held by live harness pid 79598
+
+-- $ fm-claude-stop-autoarm.sh (turn end, Stop hook) ---------
+   exit=0   (2 = this session claimed its home and rewoke supervision)
+   supervision armed: NO - this session is unsupervised
+
+-- $ fm-turnend-guard.sh --claude   (turn end, blind-turn guard)
+   ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   ●  TURN WOULD END BLIND - SUPERVISION IS OFF
+   ●  1 task(s) in flight, but no live watcher holds this home lock (last beat: never).
+   ●  The Stop-owned auto-arm did not claim this home either, so recovery is NOT already under way.
+   ●  arm supervision
+   ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   exit=2   (0 = turn may end, 2 = turn blocked as blind)
+
+==============================================================
+  AFTER the fix (this branch, c71005b)
+  session-lock lib: /Users/tom/.no-mistakes/worktrees/7f843bcc4249/01M116395BW2CA3DG95N20XMDF/bin/fm-session-lock-lib.sh
+==============================================================
+
+-- the real process chain the background session ran inside ---
+   launching session (claude) pid 80120
+     -> session-hosting daemon (claude) pid 80125
+       -> background session (claude) pid 80127   [declared CLAUDE_PID=80127]
+
+-- $ fm-lock.sh                (background session start) ----
+   lock acquired: harness pid 80127
+   exit=0
+
+-- state/.lock recorded at session start ---------------------
+   80127  <- this background session's own pid (correct)
+
+-- $ fm-lock.sh status         (after the daemon above exited) 
+   lock: held by live harness pid 80127
+
+-- $ fm-claude-stop-autoarm.sh (turn end, Stop hook) ---------
+   firstmate watcher wake - one supervision event needs a handling turn now.
+   stale: demo-win actionable
+   Run bin/fm-wake-drain.sh first, handle the wake, then run its exact WAKE_ACK_REQUIRED --ack-through command. Until that post-handling acknowledgement, interruption leaves the wake durable for idempotent re-handling. This Stop hook owns watcher continuity: when the handling turn ends, the next needed cycle arms automatically - do NOT run bin/fm-watch-arm.sh after an ordinary wake.
+   exit=2   (2 = this session claimed its home and rewoke supervision)
+   supervision armed: yes
+
+-- $ fm-turnend-guard.sh --claude   (turn end, blind-turn guard)
+   (no banner: the guard stood down)
+   exit=0   (0 = turn may end, 2 = turn blocked as blind)
+
